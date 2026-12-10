@@ -14,6 +14,17 @@ import os
 import secrets
 import agent
 
-if not os.environ.get("DOLI_INSTANCE_UNIQUE_ID"):
-    agent.set_env("DOLI_INSTANCE_UNIQUE_ID", secrets.token_hex(32))
-    agent.dump_env()
+# Keep the key out of the module environment (Redis, readable by every
+# module): it belongs with the other secrets in state/passwords.env, 0600,
+# which dolibarr-app.service reads through EnvironmentFile.
+path = os.path.join(os.environ["AGENT_STATE_DIR"], "passwords.env")
+try:
+    current = agent.read_envfile(path)
+except FileNotFoundError:
+    current = {}
+if not current.get("DOLI_INSTANCE_UNIQUE_ID") and not os.environ.get("DOLI_INSTANCE_UNIQUE_ID"):
+    current["DOLI_INSTANCE_UNIQUE_ID"] = secrets.token_hex(32)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fp:
+        for key, value in current.items():
+            fp.write(f"{key}={value}\n")
